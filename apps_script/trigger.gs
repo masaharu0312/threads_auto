@@ -32,7 +32,7 @@ function sheetId_(account) {
   return PropertiesService.getScriptProperties().getProperty(account.sheetProp);
 }
 
-function dispatch_(workflow) {
+function dispatch_(workflow, inputs) {
   const token = PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN');
   if (!token) throw new Error('スクリプト プロパティに GITHUB_TOKEN がありません');
   const res = UrlFetchApp.fetch(
@@ -40,7 +40,7 @@ function dispatch_(workflow) {
       method: 'post',
       contentType: 'application/json',
       headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' },
-      payload: JSON.stringify({ ref: 'main', inputs: {} }),
+      payload: JSON.stringify({ ref: 'main', inputs: inputs || {} }),
       muteHttpExceptions: true,
     });
   if (res.getResponseCode() !== 204) {
@@ -103,4 +103,38 @@ function setupTriggers() {
   ScriptApp.newTrigger('checkAndPost').timeBased().everyMinutes(10).create();
   ScriptApp.newTrigger('weeklyGenerate').timeBased()
     .onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(10).inTimezone('Asia/Tokyo').create();
+}
+
+/**
+ * 1回だけの予約投稿：決まった時刻に、指定した日付・枠の投稿を出す（予定時刻を過ぎて見送りになった分を後で出すときなど）。
+ * 予約は ONCE_POSTS に積み、その時刻の1回きりのトリガーで runReservedPosts が投稿処理を呼び出す。
+ * ※ setupTriggers を実行するとトリガーが作り直されるので、予約は消える。
+ */
+function reservePost_(accountKey, date, slot, whenIso) {
+  const account = ACCOUNTS.filter((a) => a.key === accountKey)[0];
+  const props = PropertiesService.getScriptProperties();
+  const list = JSON.parse(props.getProperty('ONCE_POSTS') || '[]');
+  list.push({ workflow: account.post, date: date, slot: slot, at: whenIso });
+  props.setProperty('ONCE_POSTS', JSON.stringify(list));
+  ScriptApp.newTrigger('runReservedPosts').timeBased().at(new Date(whenIso)).create();
+}
+
+function runReservedPosts() {
+  const props = PropertiesService.getScriptProperties();
+  const list = JSON.parse(props.getProperty('ONCE_POSTS') || '[]');
+  const now = Date.now() + 60000;  // トリガーが少し早めに動いても拾う
+  const due = list.filter((x) => new Date(x.at).getTime() <= now);
+  const rest = list.filter((x) => new Date(x.at).getTime() > now);
+  due.forEach((x) => dispatch_(x.workflow, { slot: x.slot, date: x.date }));
+  props.setProperty('ONCE_POSTS', JSON.stringify(rest));
+  if (!rest.length) {  // 使い終わった1回きりのトリガーを片付ける
+    ScriptApp.getProjectTriggers()
+      .filter((t) => t.getHandlerFunction() === 'runReservedPosts')
+      .forEach((t) => ScriptApp.deleteTrigger(t));
+  }
+}
+
+/** 2026-11-16 の昼の分を 22:00 に出す予約（1回だけ実行する） */
+function reserveNoon20261116() {
+  reservePost_('MUSEE', '2026-11-16', '昼', '2026-11-16T22:00:00+09:00');
 }
