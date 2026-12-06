@@ -145,7 +145,7 @@ def main() -> None:
     parser.add_argument("--days", type=int, default=7)
     parser.add_argument("--from-json", help="Claude を呼ばず、このJSONの投稿をそのままシートに入れる")
     parser.add_argument("--replace", action="store_true",
-                        help="同じIDの行があっても、まだ投稿していなければ上書きする（承認はやり直し）")
+                        help="同じIDの行があっても、まだ投稿していなければ上書きする（承認のチェックはそのまま）")
     args = parser.parse_args()
 
     start = dt.date.fromisoformat(args.start) if args.start else next_monday(now_jst().date())
@@ -196,7 +196,13 @@ def main() -> None:
             row[col("コメント")] = join_replies(p.get("replies", []))
             row[col("紹介先")] = offer if linked else ""
             row[col("紹介文")] = p.get("comment", "") if linked else ""
-            row[col("承認")] = "FALSE"
+            # 新しい下書きは承認済みで追加する（出したくないものだけ手動でチェックを外す）。
+            # 上書きするときは、今の承認（手動で外したチェック）をそのまま残す。
+            if post_id in row_of:
+                prev = values[row_of[post_id] - 2]
+                row[col("承認")] = prev[col("承認")] if len(prev) > col("承認") else "TRUE"
+            else:
+                row[col("承認")] = "TRUE"
             row[col("状態")] = "下書き"
             if post_id in row_of:
                 updates.append((row_of[post_id], row))
