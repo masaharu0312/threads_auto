@@ -11,7 +11,7 @@ import datetime as dt
 import sys
 import time
 
-from common import (COLUMNS, JST, POSTS_SHEET, SLOTS, col, col_letter, ensure_disclosure,
+from common import (COLUMNS, JST, POSTS_SHEET, POST_SLOTS, EXTRA_SLOTS, SLOT_TARGETS, col, col_letter, ensure_disclosure,
                     now_jst, open_sheet, read_settings, split_replies)
 from images import ensure_image, image_url, push_images, wait_until_public
 from threads import post_image, post_text
@@ -27,15 +27,32 @@ DONE_STATES = {"投稿済み", "未承認のため見送り", "見送り（時�
 def scheduled_at(r: list[str]) -> dt.datetime | None:
     try:
         day = dt.date.fromisoformat(r[col("日付")])
-        hh, mm = map(int, SLOTS[r[col("枠")]].split(":"))
+        hh, mm = map(int, POST_SLOTS[r[col("枠")]].split(":"))
     except (ValueError, KeyError):
         return None
     return dt.datetime(day.year, day.month, day.day, hh, mm, tzinfo=JST)
 
 
+def extra_allowed(rows: list[tuple[int, list[str]]], now: dt.datetime) -> bool:
+    """見送り分は1日2件まで。遅れた分も翌日以降の日中に拾い、連投は避ける。"""
+    if not 8 <= now.hour < 23:
+        return False
+    times = []
+    for _, r in rows:
+        if r[col("枠")] not in EXTRA_SLOTS or not r[col("投稿日時")]:
+            continue
+        try:
+            at = dt.datetime.fromisoformat(r[col("投稿日時")]).replace(tzinfo=JST)
+        except ValueError:
+            continue
+        if at.date() == now.date():
+            times.append(at)
+    return len(times) < 2 and all(now - at >= dt.timedelta(hours=2) for at in times)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--slot", choices=list(SLOTS), help="この枠を今すぐ投稿する（省略時は見回り）")
+    parser.add_argument("--slot", choices=list(POST_SLOTS), help="この枠を今すぐ投稿する（省略時は見回り）")
     parser.add_argument("--date", help="--slot と一緒に使う日付 YYYY-MM-DD（省略時は今日）")
     parser.add_argument("--dry-run", action="store_true", help="投稿せずに内容だけ表示")
     args = parser.parse_args()
@@ -69,7 +86,10 @@ def main() -> int:
                     raise ValueError(f"{label}が{len(t)}字です（上限{MAX_CHARS}字）")
             if not media_id:
                 # シートで画像の文言を直していても反映されるよう、投稿直前に作り直す
-                path = ensure_image(r[col("枠")], r[col("画像タイプ")] or "message", r[col("画像見出し")],
+                image_slot = r[col("枠")]
+                if image_slot in EXTRA_SLOTS:
+                    image_slot = next((s for s, t in SLOT_TARGETS.items() if t == r[col("ターゲット")]), "夜")
+                path = ensure_image(image_slot, r[col("画像タイプ")] or "message", r[col("画像見出し")],
                                     r[col("画像本文")], r[col("画像注記")], r[col("写真ファイル")],
                                     settings.get("表示名", ""), r[col("表情")])
                 if args.dry_run:
@@ -131,6 +151,9 @@ def main() -> int:
         if r[col("投稿ID")]:
             # 本文はもう出ているので、時間がたっていても残りのコメントを付ける
             due.append((at, n, r))
+        elif r[col("枠")] in EXTRA_SLOTS:
+            if approved(r) and extra_allowed(rows, now):
+                due.append((at, n, r))
         elif now - at > GRACE:
             state = "見送り（時間切れ）" if approved(r) else "未承認のため見送り"
             print(f"{r[col('ID')]}: {state}")

@@ -18,7 +18,7 @@ const MIN_INTERVAL_MINUTES = 8;   // 投稿処理を続けて呼びすぎない�
 const ACCOUNTS = [
   {
     key: 'MUSEE', sheetProp: 'SHEET_ID', post: 'post.yml', generate: 'generate.yml',
-    slots: { '朝': [8, 0], '昼': [12, 30], '夜': [20, 30] },
+    slots: { '朝': [8, 0], '昼': [12, 30], '夜': [20, 30], '追加午前': [10, 0], '追加夕方': [17, 0] },
     doneStates: ['投稿済み', '未承認のため見送り', '見送り（時間切れ）'],
   },
   {
@@ -65,6 +65,10 @@ function hasDuePost_(account) {
     // 日本時間の予定時刻（UTC に直して比較する）
     const at = new Date(Date.UTC(d[0], d[1] - 1, d[2], slot[0] - 9, slot[1]));
     const late = (now - at) / 60000;
+    if (account.key === 'MUSEE' && /^追加/.test(r[c('枠')])) {
+      const hour = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'H'));
+      return late >= 0 && hour >= 8 && hour < 23;
+    }
     return late >= 0 && late <= GRACE_MINUTES;
   });
 }
