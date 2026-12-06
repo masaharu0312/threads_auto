@@ -275,7 +275,8 @@ def main() -> None:
             row[col("表情")] = p.get("mascot_emotion", "")
             row[col("画像URL")] = url
             row[col("プレビュー")] = f'=IMAGE("{url}")'
-            row[col("承認")] = "FALSE"
+            # 新規下書きは承認済み。既存行は上書きせず、手動で外したチェックを維持する。
+            row[col("承認")] = "TRUE"
             row[col("状態")] = "下書き"
             rows.append(row)
             recent.append(f"{p['theme']}：{p['text'][:40]}")
