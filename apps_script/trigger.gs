@@ -5,7 +5,8 @@
  * GitHub Actions の定時実行は大きく遅れたり飛ばされたりするため、
  * Google の時刻トリガーで定期的にシートを見て、投稿の予定時刻を過ぎた承認済みの行があれば
  * GitHub の投稿ワークフローを呼び出す。毎週日曜 10時台には下書き作成も呼び出す。
- * どこでもMUSEE と、美容のお仕事案内（BEAUTY_SHEET_ID があるときだけ）の両方を見る。
+ * どこでもMUSEE と、美容のお仕事案内（BEAUTY_SHEET_ID があるときだけ）、
+ * イベント営業（EVENT_SHEET_ID があるときだけ）を見る。
  *
  * 準備：プロジェクトの設定 → スクリプト プロパティに GITHUB_TOKEN と SHEET_ID
  *       （美容も動かすなら BEAUTY_SHEET_ID）を登録し、setupTriggers を1回だけ実行する。
@@ -24,6 +25,11 @@ const ACCOUNTS = [
   {
     key: 'BEAUTY', sheetProp: 'BEAUTY_SHEET_ID', post: 'beauty-post.yml', generate: 'beauty-generate.yml',
     slots: { '朝': [7, 30], '昼': [12, 30], '夜': [21, 0], '午前': [10, 0], '夕方': [18, 0] },
+    doneStates: ['投稿済み', '投稿済み（コメント途中）', '未承認のため見送り', '見送り（時間切れ）'],
+  },
+  {
+    key: 'EVENT', sheetProp: 'EVENT_SHEET_ID', post: 'event-post.yml', generate: 'event-generate.yml',
+    slots: { '朝': [7, 0], '昼': [12, 0], '夜': [20, 0], '午前': [10, 0], '夕方': [18, 0] },
     doneStates: ['投稿済み', '投稿済み（コメント途中）', '未承認のため見送り', '見送り（時間切れ）'],
   },
 ];
